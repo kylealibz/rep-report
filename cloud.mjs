@@ -9,6 +9,8 @@ import {projectUrl,publishableKey} from './cloud-config.mjs?v=connected';
                                                                                                                                                     
                                                                             
                                                                                     
+                                                                                                                                                                                                                                                
+                                                                                                                                                                                                                                    
                                                       
 
 const h=React.createElement;
@@ -16,7 +18,9 @@ const params=new URLSearchParams(location.search);
 const meetId=params.get('meet');
 const overlayMode=params.get('overlay');
 const overlay=overlayMode==='standard'||overlayMode==='vertical'?overlayMode:null;
-const spectator=params.get('view')==='scoreboard'||overlay!==null;
+const combined=params.get('view')==='combined';
+const participant=params.get('view')==='registration';
+const spectator=params.get('view')==='scoreboard'||overlay!==null||combined;
 const skills=['Squat','Bench','Deadlift'];
 const roleNames={director:'Meet director',desk:'Attempt desk',ref_left:'Left referee',ref_center:'Center referee',ref_right:'Right referee'};
 const configKey='rr-cloud-config-v1';
@@ -91,14 +95,20 @@ function standings(data         ) {
 function results(data         ,active         ) {
   const ranks=new Map               ();
   return h('section',{className:'panel cloud-score'},h('div',{className:'head'},h('h2',null,'Live scoreboard')),
-    h('div',{className:'table-wrap'},h('table',null,h('thead',null,h('tr',null,...['Place','Athlete','Division','SQ','BP','DL','Total (kg)'].map(v=>h('th',{key:v,scope:'col'},v)))),
+    h('div',{className:'table-wrap'},h('table',null,h('thead',null,h('tr',null,...['Place','Athlete','Division',...(combined?['Platform / flight']:[]),'SQ','BP','DL','Total (kg)'].map(v=>h('th',{key:v,scope:'col'},v)))),
     h('tbody',null,...standings(data).map(a=>{
       const group=a.division+' / '+a.weight_class;
       const rank=(ranks.get(group)||0)+1;
       if(a.total) ranks.set(group,rank);
       return h('tr',{key:a.id,className:a.id===active?.athlete_id?'active':''},h('td',null,a.total?rank:'—'),h('th',{scope:'row'},a.name),
-        h('td',null,group),...a.best.map((v,i)=>h('td',{key:i},v?number.format(v):'—')),h('td',{className:'total'},a.total?number.format(a.total):'—'));
+        h('td',null,group),combined&&h('td',null,a.flight),...a.best.map((v,i)=>h('td',{key:i},v?number.format(v):'—')),h('td',{className:'total'},a.total?number.format(a.total):'—'));
     })))));
+}
+function downloadSnapshot(snapshot        ) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
+  const anchor=document.createElement('a');
+  anchor.href=url;anchor.download='rep-report-meet-backup.json';anchor.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function refereeLights(lights                         ) {
   return h('span',{className:'lights','aria-label':lights?lights.map(v=>v?'White':'Red').join(', '):'Awaiting decisions'},
@@ -146,7 +156,9 @@ function broadcast(data         ,next                  ,athlete                 
 }
 function App() {
   const [user,setUser]=useState             (null);
+  const [userId,setUserId]=useState             (null);
   const [data,setData]=useState               (null);
+  const [addons,setAddons]=useState             (null);
   const [directory,setDirectory]=useState        ([]);
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
@@ -154,7 +166,9 @@ function App() {
   const [now,setNow]=useState(Date.now());
   useEffect(()=>{
     if(!client||spectator) return;
-    const {data:auth}=client.auth.onAuthStateChange((_,session)=>setUser(session?.user.email||null));
+    const {data:auth}=client.auth.onAuthStateChange((_,session)=>{
+      setUser(session?.user.email||null);setUserId(session?.user.id||null);
+    });
     return ()=>auth.subscription.unsubscribe();
   },[]);
   useEffect(()=>{
@@ -191,7 +205,35 @@ function App() {
             if(page.data.length<500) break;
           }
         }
+        if(combined){
+          const platforms=await client.from('rr_meets').select('id,name').eq('aggregate_into',meetId).order('name');
+          if(platforms.error) throw platforms.error;
+          const boardAthletes=athletes.data.map(a=>({...a,flight:meet.data.name+' · '+a.flight}));
+          for(const platform of platforms.data){
+            const roster=await client.from('rr_athletes').select('id,name,division,weight_class,bodyweight,flight,lot').eq('meet_id',platform.id);
+            if(roster.error) throw roster.error;
+            boardAthletes.push(...roster.data.map(a=>({...a,flight:platform.name+' · '+a.flight})));
+            for(let from=0;from<2700;from+=500){
+              const batch=await client.from('rr_attempts').select('id,athlete_id,stage,weight,result,lights,decided_at')
+                .eq('meet_id',platform.id).order('id').range(from,from+499);
+              if(batch.error) throw batch.error;
+              all.push(...batch.data);
+              if(batch.data.length<500) break;
+            }
+          }
+          if(mounted&&version===generation) setData({meet:meet.data,athletes:boardAthletes,attempts:all,role:null});
+          return;
+        }
         if(mounted&&version===generation) setData({meet:meet.data,athletes:athletes.data,attempts:all,role:role.data});
+        if(spectator) return;
+        const [options,entries,evidence,backups,platforms]=await Promise.all([
+          client.from('rr_meets').select('registration_open,virtual_enabled,aggregate_into').eq('id',meetId).single(),
+          user?client.from('rr_entries').select('*').eq('meet_id',meetId).order('name'):{data:[]},
+          user?client.from('rr_evidence').select('attempt_id,video_url').eq('meet_id',meetId):{data:[]},
+          role.data==='director'?client.from('rr_backups').select('id,created_at').eq('meet_id',meetId).order('created_at',{ascending:false}):{data:[]},
+          role.data==='director'?client.from('rr_meets').select('id,name').eq('owner_id',userId).is('aggregate_into',null).neq('id',meetId).order('name'):{data:[]},
+        ]);
+        if(mounted&&version===generation&&options.data) setAddons({options:options.data,entries:entries.data||[],evidence:evidence.data||[],backups:backups.data||[],platforms:platforms.data||[]});
       } catch(error){if(mounted&&version===generation)setMessage(error.message);}
     }
     void load();
@@ -201,7 +243,7 @@ function App() {
       .subscribe(state=>{if(state==='SUBSCRIBED')void load();}) : null;
     const poll=setInterval(load,meetId?8000:30000);
     return ()=>{mounted=false;clearInterval(poll);if(channel)void client.removeChannel(channel);};
-  },[user,refresh]);
+  },[user,userId,refresh]);
   useEffect(()=>{
     const timer=setInterval(()=>setNow(Date.now()),250);
     return ()=>clearInterval(timer);
@@ -231,13 +273,15 @@ function App() {
   const directoryView=!meetId&&client ? h('div',{className:'cloud-layout'},
     panel('Available meets',directory.length?h('ul',{className:'cloud-list'},...directory.map(m=>h('li',{key:m.id},h('a',{href:link(m.id)},m.name)))):h('p',{className:'muted'},'No shared meets yet.')),
     user&&panel('Create shared meet',form(d=>run(async()=>{
-      const created=await client.rpc('rr_create',{p_name:text(d,'name'),p_roster:localRoster()});
+      const created=await client.rpc('rr_create',{p_name:text(d,'name'),p_roster:d.get('import')?localRoster():[]});
       if(!created.error) location.assign(link(created.data));
       return created;
-    },'Meet created.'),input('name','Meet name',{maxLength:90}),button('Create meet',{disabled:busy||!localRoster().length})),
+    },'Meet created.'),input('name','Meet name',{maxLength:90}),
+    localRoster().length>0&&h('label',null,'Import local roster',h('input',{name:'import',type:'checkbox',defaultChecked:true})),
+    button('Create meet',{disabled:busy})),
     localRoster().length
       ? h('p',{className:'muted cloud-note'},'Imports '+localRoster().length+' athletes and their opening weights. Scoring starts at attempt one.')
-      : h('p',{className:'muted cloud-note'},'Open a ',h('a',{href:'./#your'},'local meet with a roster'),' to import its athletes.'))) : null;
+      : h('p',{className:'muted cloud-note'},'Create an empty meet for online registration, or open a ',h('a',{href:'./#your'},'local meet with a roster'),' first.'))) : null;
   const active=data?.attempts.find(a=>a.id===data.meet.active_attempt);
   const athleteById=new Map(data?.athletes.map(a=>[a.id,a]));
   const queue=data?.attempts.filter(a=>a.stage===data.meet.stage&&a.result===null&&athleteById.get(a.athlete_id)?.flight===data.meet.flight)
@@ -251,6 +295,28 @@ function App() {
     return h('div',{className:'standalone '+overlay,role:'region','aria-label':'REP Report OBS browser source'},
       data ? broadcast(data,next,athlete,last,seconds) : h('span',{className:'sr',role:'status'},message||'Waiting for the shared meet.'));
   }
+  const entry=addons?.entries.find(e=>e.user_id===userId);
+  const registration=participant&&data&&addons ? h('div',{className:'cloud-layout'},
+    panel('Lifter registration',
+      entry&&h('p',{className:'badge'},'Entry '+entry.state),
+      !user?h('p',{className:'muted'},'Sign in to submit or manage your entry.'):
+      addons.options.registration_open&&entry?.state!=='accepted'?form(d=>rpc('rr_register',{p_meet:meetId,p_entry:{
+        name:text(d,'name'),division:text(d,'division'),weightClass:text(d,'class'),bodyweight:Number(d.get('bodyweight')),
+        squat:Number(d.get('squat')),bench:Number(d.get('bench')),deadlift:Number(d.get('deadlift')),
+      }},'Entry submitted for review.'),
+      input('name','Lifter name',{maxLength:70,defaultValue:entry?.name}),input('division','Division',{maxLength:40,defaultValue:entry?.division}),
+      input('class','Weight class',{maxLength:24,defaultValue:entry?.weight_class}),
+      ...[['bodyweight','Bodyweight'],['squat','Squat opener'],['bench','Bench opener'],['deadlift','Deadlift opener']].map(([name,label])=>
+        input(name,label+' (kg)',{type:'number',min:.01,step:.01,defaultValue:entry?.[name]})),button('Submit entry',{disabled:busy})):
+      h('p',{className:'muted'},entry?.state==='accepted'?'You are on the meet roster.':'Entries are closed.')),
+    entry&&entry.state!=='declined'&&panel('Rack heights',form(d=>rpc('rr_rack',{p_meet:meetId,p_squat:text(d,'squat'),p_bench:text(d,'bench'),p_safety:text(d,'safety')},'Rack heights saved.'),
+      input('squat','Squat rack',{required:false,maxLength:24,defaultValue:entry.squat_rack}),input('bench','Bench rack',{required:false,maxLength:24,defaultValue:entry.bench_rack}),
+      input('safety','Bench safety',{required:false,maxLength:24,defaultValue:entry.bench_safety}),button('Save rack heights',{disabled:busy}))),
+    entry?.state==='accepted'&&addons.options.virtual_enabled&&panel('Virtual attempt',
+      form(d=>rpc('rr_video',{p_meet:meetId,p_stage:Number(d.get('stage')),p_url:text(d,'video')},'Video submitted for referee review.'),
+        h('label',null,'Attempt',h('select',{name:'stage',required:true},...data.attempts.filter(a=>a.athlete_id===entry.athlete_id&&a.result===null)
+          .sort((a,b)=>a.stage-b.stage).map(a=>h('option',{key:a.id,value:a.stage},skills[Math.floor(a.stage/3)]+' '+(a.stage%3+1))))),
+        input('video','Video link (HTTPS)',{type:'url',maxLength:1500}),button('Submit video',{disabled:busy})))):null;
   const desk=data&&!spectator&&['director','desk'].includes(data.role);
   const isRef=data&&!spectator&&data.role?.startsWith('ref_');
   const current=data?panel('Platform',
@@ -267,7 +333,9 @@ function App() {
         button('Select flight',{disabled:busy})),
       next&&h('div',{key:next.id},form(d=>rpc('rr_prepare',{p_meet:meetId,p_flight:data.meet.flight,p_attempt:next.id,p_weight:Number(d.get('weight'))},'Attempt opened.'),
         input('weight','Bar weight (kg)',{type:'number',min:.01,step:.01,defaultValue:next.weight??''}),button('Open attempt and start clock',{disabled:busy}))))):null;
-  const refPanel=isRef?panel(roleNames[data.role],active?h('div',{className:'controls'},
+  const selectedVideo=addons?.evidence.find(e=>e.attempt_id===(active||next)?.id)?.video_url;
+  const videoLink=selectedVideo?h('a',{href:selectedVideo,target:'_blank',rel:'noopener noreferrer'},'Watch submitted attempt video'):null;
+  const refPanel=isRef?panel(roleNames[data.role],videoLink,active?h('div',{className:'controls'},
     ...[true,false].map(passed=>button(passed?'White · Good lift':'Red · No lift',{key:String(passed),disabled:busy,
       onClick:()=>rpc('rr_vote',{p_meet:meetId,p_attempt:active.id,p_passed:passed},'Vote submitted. The first vote from each referee counts.')}))):h('p',null,'Waiting for the attempt desk.')):null;
   const director=data&&!spectator&&data.role==='director'?panel('Meet director',
@@ -283,6 +351,33 @@ function App() {
       form(d=>rpc('rr_manage',{p_meet:meetId,p_public:data.meet.is_public,p_email:text(d,'email'),p_role:text(d,'role')},'Staff role assigned.'),
         input('email','Confirmed staff email',{type:'email'}),h('label',null,'Staff role',h('select',{name:'role'},...Object.entries(roleNames).filter(([r])=>r!=='director').map(([r,label])=>h('option',{key:r,value:r},label)))),
         button('Assign role',{disabled:busy})))):null;
+  const meetTools=director&&addons?panel('Meet tools',
+    h('div',{className:'cloud-stack'},
+      form(d=>rpc('rr_options',{p_meet:meetId,p_registration:!!d.get('registration'),p_virtual:!!d.get('virtual'),p_parent:text(d,'parent')||null},'Meet tools updated.'),
+        h('label',null,'Online registration',h('input',{type:'checkbox',name:'registration',defaultChecked:addons.options.registration_open})),
+        h('label',null,'Virtual attempts',h('input',{type:'checkbox',name:'virtual',defaultChecked:addons.options.virtual_enabled})),
+        h('label',null,'Combine under main platform',h('select',{name:'parent',defaultValue:addons.options.aggregate_into||''},
+          h('option',{value:''},'Standalone platform'),...addons.platforms.map(p=>h('option',{key:p.id,value:p.id},p.name)))),
+        button('Save settings',{disabled:busy})),
+      data.meet.is_public&&h('div',{className:'controls'},h('a',{className:'button',href:link(meetId,'registration')},'Lifter registration and rack heights'),
+        h('a',{className:'button',href:link(addons.options.aggregate_into||meetId,'combined')},'Combined platform standings')),
+      ...addons.entries.filter(e=>e.state==='pending').map(e=>h('section',{key:e.id,className:'cloud-note'},
+        h('h3',null,e.name+' · '+e.division+' / '+e.weight_class),
+        h('p',{className:'muted'},e.bodyweight+' kg · Openers '+[e.squat,e.bench,e.deadlift].join(' / ')+' kg'),
+        form(d=>rpc('rr_review_entry',{p_meet:meetId,p_entry:e.id,p_accept:d.get('review')==='accept',p_flight:text(d,'flight')},'Entry reviewed.'),
+          input('flight','Flight',{defaultValue:data.meet.flight,maxLength:12}),button('Approve',{name:'review',value:'accept',disabled:busy}),
+          h('button',{name:'review',value:'decline',disabled:busy},'Decline')))),
+      h('div',{className:'controls'},button('Save cloud backup',{disabled:busy,onClick:()=>rpc('rr_backup',{p_meet:meetId},'Backup saved.')})),
+      ...addons.backups.map(b=>h('div',{key:b.id,className:'controls'},
+        h('span',null,new Date(b.created_at).toLocaleString()),
+        h('button',{disabled:busy,onClick:()=>run(async()=>{
+          const r=await client.from('rr_backups').select('snapshot').eq('id',b.id).single();
+          if(!r.error)downloadSnapshot(r.data.snapshot);
+          return r;
+        },'Backup downloaded.')},'Download JSON'))))):null;
+  const rackSheet=desk&&addons?.entries.some(e=>e.state==='accepted')?panel('Rack heights',
+    h('ul',{className:'cloud-list'},...addons.entries.filter(e=>e.state==='accepted').map(e=>h('li',{key:e.id},
+      e.name+' · Squat '+(e.squat_rack||'—')+' · Bench '+(e.bench_rack||'—')+' · Safety '+(e.bench_safety||'—'))))):null;
   return h(React.Fragment,null,
     h('header',{className:'top cloud-header'},
       h('div',{className:'brand-lockup'},h('a',{className:'brand',href:'./#your','aria-label':'REP Report'},wordmark()),association),
@@ -290,11 +385,14 @@ function App() {
       user&&!spectator&&h('details',{className:'site-menu cloud-account'},h('summary',null,'Staff account'),
         h('div',{className:'cloud-account-menu'},h('p',{className:'muted'},user),
           h('button',{disabled:busy,onClick:()=>run(()=>client.auth.signOut(),'Signed out.')},'Sign out')))),
-    h('div',{className:'hero'},h('h1',null,data?.meet.name||'Shared meets')),
+    h('div',{className:'hero'},h('h1',null,combined?'Combined platform standings':data?.meet.name||'Shared meets')),
     !spectator&&configuration(),
     !client&&h('p',{className:'pad muted'},'Connect a Supabase project to use shared scoring.'),
     h('p',{className:message?'cloud-status':'sr',role:'status'},message),
-    h('div',{className:'cloud-stack'},directoryView,h('div',{className:'cloud-layout'},current,director,deskPanel,refPanel),data&&results(data,next),auth));
+    h('div',{className:'cloud-stack'},directoryView,
+      participant?registration:combined?(data&&results(data)):
+      h(React.Fragment,null,h('div',{className:'cloud-layout'},current,director,deskPanel,refPanel,meetTools,rackSheet),
+        desk&&videoLink&&panel('Current video',videoLink),data&&results(data,next)),auth));
 }
 if(overlay) document.documentElement.classList.add('source');
 createRoot(document.getElementById('cloud')).render(h(App));

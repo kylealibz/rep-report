@@ -34,6 +34,15 @@ The existing local tools are available from the main site. **Shared meets** open
 
 The scoreboard exposes the meet’s competitive data when published, including data needed to break ties. Votes are private until the final three lights are recorded. For a shared meet, publish the scoreboard and open the lower-third or vertical link under **Meet director → OBS browser sources**. Paste the full link into OBS as a Browser Source and place it above your camera. Both links read the meet’s shared score, work signed out, and render a transparent background. Links from the original Broadcast tab use browser-local scoring. Rehearse with your actual staff devices and OBS scene before using this feature at a live meet.
 
+### Meet Tools
+
+Meet Tools adds online registrations, self-service rack heights, virtual attempt video links, combined platform standings, and saved cloud backups. Apply `supabase-premium.sql` after the base migration. Configure these options on a shared meet as its director.
+
+- Publish the shared meet and open registration to get a lifter link. Confirmed accounts can register and save rack heights. Directors approve entries before scoring begins.
+- For multiple platforms, create a meet with a separate roster for each platform. In each secondary meet, select the same main platform under Meet Tools. Publish the main and each secondary platform to show them together on the combined standings link. Assign each athlete to one platform.
+- Virtual attempts use externally hosted HTTPS videos. Accepted lifters submit a link for an upcoming attempt. Referees review the link in their scoring view and vote through the regular desk workflow. The app does not upload or host video.
+- Cloud backups capture meet, scores, entries, and video links in dated snapshots. Directors can download JSON copies. Backup restoration is not available in the current UI.
+
 Rebuild the browser entry with Node 24:
 
 ```sh
