@@ -20,3 +20,22 @@ Serve the repository root with a static HTTP server. GitHub Pages can serve the 
 The planned hosted model separates meets, sessions, platforms, flights, divisions, athlete entries, weigh-ins, attempts and referee votes. A platform state row identifies the current attempt and timer deadline. A scoring transaction records the attempt outcome and advances the platform. Public standings and browser sources can subscribe to a read-only projection of that state. Meet memberships can authorize the director, announcer, referee and stream operator roles.
 
 The next phase is shared realtime state and role-based access, followed by federation-specific rule validation, nominations, records, GL points and exports. During this preview, later-round weights without a prior entry are queued after declared weights and are entered at the desk. Treat the preview as a scoring rehearsal.
+
+## Shared meets with Supabase
+
+The existing local tools are available from the main site. **Shared meets** opens the React client. Its TypeScript entry point is `cloud.ts`, and GitHub Pages serves the corresponding `cloud.mjs`.
+
+1. Create a Supabase project on the Free plan. Open SQL Editor and run `supabase.sql` once on the new project. It creates tables, row-level security policies, scoring functions and Realtime publication entries in one transaction.
+2. In Auth URL Configuration allow the GitHub Pages site as the Site URL and the shared meet route as a redirect. Use `https://kylealibz.github.io/rep-report/cloud.html` and allow its meet-link variants as needed.
+3. Set the project URL and the `sb_publishable_` key in `cloud-config.mjs` and publish that commit to GitHub Pages. The connection form also accepts these values per browser for development. Do not enter an admin, service-role or database credential there.
+4. For development with the default email service, the account owner can create and confirm specific test accounts from Supabase Auth. Use custom SMTP for wider email signup and keep confirmation enabled. [Supabase email restrictions](https://supabase.com/docs/guides/auth/auth-smtp)
+5. Prepare the athlete roster locally. Sign in, import the active roster into a new shared meet, and assign an attempt desk operator plus three referee accounts. The import seeds opening weights and starts shared scoring from attempt one.
+6. Open the same shared meet on each staff device. The desk opens an attempt and starts the clock. Each referee casts a vote independently. The third vote resolves the attempt and advances the queue in one database transaction. Publish the scoreboard explicitly before sharing its public link.
+
+The scoreboard exposes the meet’s competitive data when published, including data needed to break ties. Votes are private until the final three lights are recorded. The existing OBS graphics still use the browser-local meet. Verify private access, the desk and three-referee flow, and the public scoreboard from independent sessions before using this feature at a meet.
+
+Rebuild the browser entry with Node 24:
+
+```sh
+node --input-type=module -e "import {stripTypeScriptTypes} from 'node:module'; import {readFileSync,writeFileSync} from 'node:fs'; writeFileSync('cloud.mjs',stripTypeScriptTypes(readFileSync('cloud.ts','utf8')))"
+```

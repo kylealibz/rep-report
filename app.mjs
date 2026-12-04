@@ -302,7 +302,7 @@ function render() {
   const more = [...directories, ...Object.entries(guides).map(([id,[name]])=>[id,name]), ['studio','Theme']];
   app.innerHTML = '<header><div class="shell top"><div class="brand-lockup"><a class="brand" href="#your" aria-label="REP Report">'+wordmark()+'</a>'+association()+'</div><nav class="nav" aria-label="Main navigation">'+
     links.map(([href,name])=>'<a href="#'+href+'" '+(view === href || (href === 'your' && directory) ? 'aria-current="page"' : '')+'>'+name+'</a>').join('')+
-    '</nav><details class="site-menu"><summary>Explore</summary><nav aria-label="Site pages">'+more.map(([id,name])=>'<a href="#'+id+'" '+(name === 'Theme' ? 'data-theme-link' : '')+'>'+name+'</a>').join('')+'</nav></details></div></header><main class="shell"><div class="hero"><div>'+
+    '<a href="./cloud.html">Shared meets</a></nav><details class="site-menu"><summary>Explore</summary><nav aria-label="Site pages">'+more.map(([id,name])=>'<a href="#'+id+'" '+(name === 'Theme' ? 'data-theme-link' : '')+'>'+name+'</a>').join('')+'</nav></details></div></header><main class="shell"><div class="hero"><div>'+
     (!directory && !help ? '<span class="eyebrow">'+(links.find(([id])=>id === view)?.[1] ?? 'Meet desk')+' · '+(meet.archived ? 'Archived' : meet.demo ? 'Demo meet' : labelFor(meet.state))+'</span>' : '')+
     '<h1>'+escape(title)+'</h1>'+(!directory && !help ? '<p class="muted">'+escape(meet.venue)+'</p>' : '')+'</div>'+
     (view === 'desk' && !readonly ? flightControl() : '')+'</div>'+content+'<p class="foot" role="status">'+escape(status || 'REP Report · Development preview · Browser-local scoring')+'</p></main>';
