@@ -74,9 +74,11 @@
 .history-panel .head{gap:10px 20px}
 .history-meta{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .85rem;color:var(--muted);font-size:.83rem}
 .history-meta>span:first-child{padding-right:.85rem;border-right:1px solid var(--line)}
-.history-meta b,.history-value b{font-weight:700}
-.history-good b,b.history-good{color:var(--history-good)}
-.history-bad b,b.history-bad{color:var(--history-bad)}
+.history-meta>span{display:inline-flex;align-items:center;gap:.35rem}
+.history-mark{display:inline-block;flex:none;width:.39rem;height:.39rem;border-radius:50%}
+.history-mark.history-good{background:var(--history-good)}
+.history-mark.history-bad{border:1.5px solid var(--history-bad)}
+.history-mark.history-pending{height:1px;border-radius:1px;background:currentColor}
 .history-scroll:focus-visible{outline-offset:-3px}
 .history-table{min-width:740px;table-layout:fixed}
 .history-table colgroup:first-of-type{width:24%}
@@ -89,7 +91,6 @@
 .history-table tr:nth-child(even) td,.history-table tr:nth-child(even) th[scope=row]{background:var(--history-row)}
 .history-table tbody td:nth-child(3n+2),.history-table thead tr:last-child th:nth-child(3n+1){border-left:1px solid var(--line)}
 .history-table tbody tr:last-child th{border-bottom:0}
-.history-value{display:inline-flex;align-items:baseline;justify-content:center;gap:.22rem;font-weight:600}
-.history-value b{font-family:system-ui,sans-serif;font-size:.76em}
+.history-value{display:inline-flex;align-items:center;justify-content:center;gap:.36rem;font-weight:600}
 .history-pending{color:var(--muted);font-weight:400}
 @media(max-width:760px){.history-table colgroup:first-of-type{width:145px}.history-table .history-athlete{position:sticky;left:0;z-index:1;background:var(--panel);box-shadow:1px 0 var(--line)}}

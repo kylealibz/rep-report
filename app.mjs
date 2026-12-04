@@ -25,7 +25,7 @@ const guides = {
   coach: ['Coach / Lifter Instructions', [
     ['Find a meet', 'Search the meet directory by name or venue. Open Live Board for the active lifter, lifting order, standings and attempt history.'],
     ['Check your entry', 'Ask the meet director to verify your class, bodyweight, flight and opening weights. Submit changes and subsequent attempt weights to the scoring desk.'],
-    ['Read the score', 'The Live Board shows recorded attempts for each discipline. A check marks a good lift and a cross marks a no lift. Use the division filter to see your class.'],
+    ['Read the score', 'The Live Board shows recorded attempts for each discipline. A filled dot marks a good lift, an outlined dot marks a no lift, and a dash marks a pending attempt. Use the division filter to see your class.'],
   ]],
   changelog: ['Changelog', [
     ['Meet directory release', 'Added scheduling, separate saved meets, status filters, archiving and restoration, plus guides and theme shortcuts.'],
@@ -198,7 +198,7 @@ function platform(operator) {
 function history() {
   const athletes = meet.athletes.filter(a => !group || divisionOf(a) === group);
   const heading = '<div class="head"><h2 id="attempt-history-title">Attempt history</h2>'+
-    (athletes.length ? '<div class="history-meta"><span>Weights in kg</span><span><b class="history-good" aria-hidden="true">✓</b> Good lift</span><span><b class="history-bad" aria-hidden="true">×</b> No lift</span><span><b aria-hidden="true">–</b> Pending</span></div>' : '')+'</div>';
+    (athletes.length ? '<div class="history-meta"><span>Weights in kg</span><span><i class="history-mark history-good" aria-hidden="true"></i>Good lift</span><span><i class="history-mark history-bad" aria-hidden="true"></i>No lift</span><span><i class="history-mark history-pending" aria-hidden="true"></i>Pending</span></div>' : '')+'</div>';
   const content = athletes.length ? '<div class="table-wrap history-scroll" role="region" aria-label="Attempt history table" tabindex="0">'+
     '<table class="history-table"><caption class="sr">Attempt weights in kilograms</caption><colgroup span="1"></colgroup>'+
     lifts.map(()=>'<colgroup span="3"></colgroup>').join('')+
@@ -208,9 +208,8 @@ function history() {
     athletes.map(a=>'<tr><th scope="row" class="history-athlete">'+escape(a.name)+'</th>'+
       a.attempts.flat().map(attempt=>{
         const result = attempt.result === 'good' ? 'good' : attempt.result === 'bad' ? 'bad' : 'pending';
-        const symbol = {good:'✓', bad:'×', pending:'–'}[result];
         const label = {good:'Good lift', bad:'No lift', pending:'Pending'}[result];
-        return '<td><span class="history-value history-'+result+'"><b aria-hidden="true">'+symbol+'</b><span class="sr">'+label+(attempt.weight == null ? '' : ', ')+'</span>'+
+        return '<td><span class="history-value history-'+result+'"><i class="history-mark history-'+result+'" aria-hidden="true"></i><span class="sr">'+label+(attempt.weight == null ? '' : ', ')+'</span>'+
           (attempt.weight == null ? '' : '<span>'+kg(attempt.weight)+'</span>')+'</span></td>';
       }).join('')+'</tr>').join('')+
     '</tbody></table></div>' : '<p class="pad muted">No athletes to show for this division.</p>';

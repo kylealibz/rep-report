@@ -1,1 +1,8 @@
 .cloud-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:20px}.cloud-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}.cloud-stack{display:grid;gap:14px}.cloud-stack>*{min-width:0}.cloud-panel h2{margin-bottom:.65rem}.cloud-status{min-height:1.5em;margin:.75rem 0}.cloud-panel a{overflow-wrap:anywhere}.cloud-list{margin:0;padding-left:1.25rem}.cloud-list li+li{margin-top:.4rem}.cloud-url{font-size:.9rem}.cloud-score .active th,.cloud-score .active td{background:color-mix(in srgb,var(--brand-accent,#d3ff5f) 18%,var(--panel))}.cloud-score th[scope=row]{color:inherit;text-transform:none;font-size:1rem;letter-spacing:normal}.cloud-alert{color:var(--pink)}.cloud-settings{padding:12px}.cloud-settings summary{cursor:pointer}.cloud-settings input{width:min(360px,100%)}.cloud-settings label{width:min(360px,100%)}
+.cloud-header{margin-top:0;border-bottom:1px solid var(--line);background:transparent}
+.cloud-layout{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:start}
+.cloud-header~.hero{padding:26px 0 19px}
+.cloud-header~.hero h1{font-size:clamp(2.7rem,5vw,4.6rem)}
+.cloud-note{margin-top:.65rem}
+.cloud-account-menu{position:absolute;z-index:2;top:calc(100% + 8px);right:0;display:grid;gap:.55rem;padding:.7rem;background:var(--panel);border:1px solid var(--line);border-radius:8px;white-space:nowrap;box-shadow:0 8px 22px #0004}
+.cloud-account-menu button{justify-self:start}

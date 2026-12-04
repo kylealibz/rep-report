@@ -22,6 +22,22 @@ const local=JSON.parse(localStorage.getItem(configKey)||'{}');
 const url=projectUrl||local.url;
 const key=publishableKey||local.key;
 const client=url&&key ? createClient(url,key) : null;
+function localBranding() {
+  try { return JSON.parse(localStorage.getItem('rep-report-branding-v1')||'{}'); }
+  catch { return {}; }
+}
+const branding=localBranding();
+document.documentElement.dataset.theme=['graphite','midnight','light'].includes(branding.theme)?branding.theme:'graphite';
+for(const color of ['accent','good','bad']) {
+  if(/^#[a-f0-9]{6}$/i.test(branding[color])) document.documentElement.style.setProperty('--brand-'+color,branding[color]);
+}
+const association=typeof branding.logo==='string'&&/^data:image\/(png|jpeg);base64,/i.test(branding.logo)
+  ? h('img',{className:'association',src:branding.logo,alt:'Association logo'}) : null;
+function wordmark() {
+  return h('span',{className:'rep-seal','aria-hidden':true},
+    h('span',{className:'rep-bar'},h('i'),h('b',null,'REP'),h('i')),
+    h('span',{className:'rep-report'},'REPORT'));
+}
 const number=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const text=(data         , field       )=>String(data.get(field)||'').trim();
 const panel=(title       ,...children                  )=>h('section',{className:'panel pad cloud-panel'},h('h2',null,title),...children);
@@ -148,8 +164,7 @@ function App() {
     finally{setBusy(false);}
   }
   const rpc=(name       ,args                       ,done       )=>run(()=>client.rpc(name,args),done);
-  const auth = client&&!spectator ? user ? panel('Staff account',h('p',null,user),
-    button('Sign out',{onClick:()=>run(()=>client.auth.signOut(),'Signed out.'),disabled:busy})) :
+  const auth = client&&!spectator&&!user ?
     panel('Staff sign-in',form(d=>run(async()=>{
       const email=text(d,'email');
       const password=String(d.get('password'));
@@ -159,15 +174,17 @@ function App() {
         : client.auth.signInWithPassword({email,password});
     },d.get('mode')==='register'?'Account created. Confirm your email if required.':'Signed in.'),
     input('email','Email',{type:'email',autoComplete:'email'}),input('password','Password',{type:'password',minLength:8,autoComplete:'current-password'}),
-    button('Sign in',{name:'mode',value:'login',disabled:busy}),button('Create account',{name:'mode',value:'register',disabled:busy}))) : null;
+    button('Sign in',{name:'mode',value:'login',disabled:busy}),button('Create account',{name:'mode',value:'register',disabled:busy,className:''}))) : null;
   const directoryView=!meetId&&client ? h('div',{className:'cloud-layout'},
-    panel('Available meets',directory.length?h('ul',{className:'cloud-list'},...directory.map(m=>h('li',{key:m.id},h('a',{href:link(m.id)},m.name)))):h('p',{className:'muted'},'No visible shared meets.')),
+    panel('Available meets',directory.length?h('ul',{className:'cloud-list'},...directory.map(m=>h('li',{key:m.id},h('a',{href:link(m.id)},m.name)))):h('p',{className:'muted'},'No shared meets yet.')),
     user&&panel('Create shared meet',form(d=>run(async()=>{
       const created=await client.rpc('rr_create',{p_name:text(d,'name'),p_roster:localRoster()});
       if(!created.error) location.assign(link(created.data));
       return created;
-    },'Meet created.'),input('name','Meet name',{maxLength:90}),button('Create from active local roster',{disabled:busy||!localRoster().length})),
-    h('p',{className:'muted'},'Imports athletes and opening weights from the active browser-local meet. Shared scoring starts at attempt one.'))) : null;
+    },'Meet created.'),input('name','Meet name',{maxLength:90}),button('Create meet',{disabled:busy||!localRoster().length})),
+    localRoster().length
+      ? h('p',{className:'muted cloud-note'},'Imports '+localRoster().length+' athletes and their opening weights. Scoring starts at attempt one.')
+      : h('p',{className:'muted cloud-note'},'Open a ',h('a',{href:'./#your'},'local meet with a roster'),' to import its athletes.'))) : null;
   const active=data?.attempts.find(a=>a.id===data.meet.active_attempt);
   const athleteById=new Map(data?.athletes.map(a=>[a.id,a]));
   const queue=data?.attempts.filter(a=>a.stage===data.meet.stage&&a.result===null&&athleteById.get(a.athlete_id)?.flight===data.meet.flight)
@@ -204,11 +221,16 @@ function App() {
         input('email','Confirmed staff email',{type:'email'}),h('label',null,'Staff role',h('select',{name:'role'},...Object.entries(roleNames).filter(([r])=>r!=='director').map(([r,label])=>h('option',{key:r,value:r},label)))),
         button('Assign role',{disabled:busy})))):null;
   return h(React.Fragment,null,
-    h('header',{className:'cloud-header'},h('a',{className:'brand',href:'./#your'},'REP Report'),h('nav',{className:'nav','aria-label':'Shared meet navigation'},h('a',{href:'./cloud.html'},'Shared meets'),h('a',{href:'./#desk'},'Local meet desk'))),
+    h('header',{className:'top cloud-header'},
+      h('div',{className:'brand-lockup'},h('a',{className:'brand',href:'./#your','aria-label':'REP Report'},wordmark()),association),
+      h('nav',{className:'nav','aria-label':'Shared meet navigation'},h('a',{href:'./cloud.html','aria-current':'page'},'Shared meets'),h('a',{href:'./#desk'},'Local meet desk')),
+      user&&!spectator&&h('details',{className:'site-menu cloud-account'},h('summary',null,'Staff account'),
+        h('div',{className:'cloud-account-menu'},h('p',{className:'muted'},user),
+          h('button',{disabled:busy,onClick:()=>run(()=>client.auth.signOut(),'Signed out.')},'Sign out')))),
     h('div',{className:'hero'},h('h1',null,data?.meet.name||'Shared meets')),
     !spectator&&configuration(),
     !client&&h('p',{className:'pad muted'},'Connect a Supabase project to use shared scoring.'),
-    h('p',{className:'cloud-status',role:'status'},message),
+    h('p',{className:message?'cloud-status':'sr',role:'status'},message),
     h('div',{className:'cloud-stack'},directoryView,h('div',{className:'cloud-layout'},current,director,deskPanel,refPanel),data&&results(data,next),auth));
 }
 createRoot(document.getElementById('cloud')).render(h(App));
