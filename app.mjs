@@ -196,9 +196,25 @@ function platform(operator) {
     '<div class="pad"><small>UP NEXT</small><p>'+ (next.length ? next.slice(0,3).map(a=>escape(a.name)+' · '+kg(a.attempts[lift][round].weight)+' kg').join(' / ') : '—')+'</p></div></section>';
 }
 function history() {
-  return '<section class="panel section"><div class="head"><h2>Attempt history</h2></div><div class="table-wrap"><table><thead><tr><th>Athlete</th><th>Squat</th><th>Bench</th><th>Deadlift</th></tr></thead><tbody>' +
-    meet.athletes.filter(a => !group || divisionOf(a) === group).map(a => '<tr><td>'+escape(a.name)+'</td>'+a.attempts.map(series => '<td>'+series.map(x => x.result ? '<span class="attempt-'+x.result+'">'+(x.result === 'good' ? '✓ ' : '× ')+kg(x.weight)+'</span>' : '—').join(' / ')+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table></div></section>';
+  const athletes = meet.athletes.filter(a => !group || divisionOf(a) === group);
+  const heading = '<div class="head"><h2 id="attempt-history-title">Attempt history</h2>'+
+    (athletes.length ? '<div class="history-meta"><span>Weights in kg</span><span><b class="history-good" aria-hidden="true">✓</b> Good lift</span><span><b class="history-bad" aria-hidden="true">×</b> No lift</span><span><b aria-hidden="true">–</b> Pending</span></div>' : '')+'</div>';
+  const content = athletes.length ? '<div class="table-wrap history-scroll" role="region" aria-label="Attempt history table" tabindex="0">'+
+    '<table class="history-table"><caption class="sr">Attempt weights in kilograms</caption><colgroup span="1"></colgroup>'+
+    lifts.map(()=>'<colgroup span="3"></colgroup>').join('')+
+    '<thead><tr><th scope="col" rowspan="2" class="history-athlete">Athlete</th>'+
+    lifts.map(lift=>'<th scope="colgroup" colspan="3" class="history-lift">'+lift+'</th>').join('')+
+    '</tr><tr>'+lifts.map(()=>[1,2,3].map(round=>'<th scope="col"><span class="sr">Attempt </span>'+round+'</th>').join('')).join('')+'</tr></thead><tbody>'+
+    athletes.map(a=>'<tr><th scope="row" class="history-athlete">'+escape(a.name)+'</th>'+
+      a.attempts.flat().map(attempt=>{
+        const result = attempt.result === 'good' ? 'good' : attempt.result === 'bad' ? 'bad' : 'pending';
+        const symbol = {good:'✓', bad:'×', pending:'–'}[result];
+        const label = {good:'Good lift', bad:'No lift', pending:'Pending'}[result];
+        return '<td><span class="history-value history-'+result+'"><b aria-hidden="true">'+symbol+'</b><span class="sr">'+label+(attempt.weight == null ? '' : ', ')+'</span>'+
+          (attempt.weight == null ? '' : '<span>'+kg(attempt.weight)+'</span>')+'</span></td>';
+      }).join('')+'</tr>').join('')+
+    '</tbody></table></div>' : '<p class="pad muted">No athletes to show for this division.</p>';
+  return '<section class="panel section history-panel" aria-labelledby="attempt-history-title">'+heading+content+'</section>';
 }
 function roster() {
   return '<section class="panel"><div class="head"><h2>Meet setup</h2></div><form id="meet-details" class="pad fields"><label>Meet name<input name="name" required maxlength="90" value="'+escape(meet.name)+'"></label><label>Venue<input name="venue" maxlength="90" value="'+escape(meet.venue)+'"></label><label>Meet date<input name="date" type="date" value="'+escape(meet.date)+'"></label><label>Status<select name="state">'+stateOptions(meet.state)+'</select></label><button class="primary">Save meet details</button></form></section>'+
