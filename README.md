@@ -9,6 +9,7 @@ Serve the repository root with a static HTTP server. GitHub Pages can serve the 
 - **Meet desk** runs each selected flight in squat, bench and deadlift order. Each discipline has three rounds. Enter the bar weight and three referee lights to record a decision. Two white lights make a successful attempt.
 - **Live board** shows the current lifter, filtered standings and attempt history. A competition total appears once an athlete has a successful attempt in all three disciplines.
 - **Broadcast** previews a traditional lower third and a vertical standings tower. Each has a transparent browser-source URL. The tower supports a division filter, rank movement and a placings-only display.
+- **Broadcast → Branding** sets the theme, accent and lift-result colors. A PNG or JPG association logo appears in the app header and both overlay layouts. Branding is saved in the browser profile.
 
 ## Architecture and next phases
 

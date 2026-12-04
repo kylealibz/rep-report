@@ -10,6 +10,49 @@ const page = () => location.hash.slice(1) || 'desk';
 let meet = read();
 let group = '';
 let status = '';
+const brandingKey = 'rep-report-branding-v1';
+const defaults = { theme: 'graphite', accent: '#d3ff5f', good: '#26734d', bad: '#a62c40', logo: '' };
+const themes = ['graphite', 'midnight', 'light'];
+let branding = readBranding();
+
+function readBranding() {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(brandingKey)) }; }
+  catch { return { ...defaults }; }
+}
+function saveBranding(next) {
+  try {
+    localStorage.setItem(brandingKey, JSON.stringify(next));
+    branding = next;
+    status = 'Branding saved.';
+  } catch { status = 'Branding could not be saved. Try a smaller logo.'; }
+  render();
+}
+function wordmark() {
+  return '<span class="rep-seal" aria-hidden="true"><span class="rep-bar"><i></i><b>REP</b><i></i></span><span class="rep-report">REPORT</span></span>';
+}
+function association() {
+  return branding.logo ? '<img class="association" src="'+escape(branding.logo)+'" alt="Association logo">' : '';
+}
+function brandingForm() {
+  return '<section class="panel section"><div class="head"><h2>Branding</h2></div><form id="branding" class="pad fields">'+
+    '<label>Theme<select name="theme">'+themes.map(theme=>'<option value="'+theme+'" '+(branding.theme === theme ? 'selected' : '')+'>'+theme[0].toUpperCase()+theme.slice(1)+'</option>').join('')+'</select></label>'+
+    [['accent','Accent'],['good','Good lift'],['bad','No lift']].map(([name,label])=>'<label>'+label+'<input type="color" name="'+name+'" value="'+escape(branding[name])+'"></label>').join('')+
+    '<label>Association logo (PNG or JPG)<input name="logo" type="file" accept="image/png,image/jpeg"></label>'+
+    '<button class="primary">Save branding</button>'+(branding.logo ? '<button type="button" data-action="remove-logo">Remove logo</button>' : '')+
+    '<button type="button" data-action="default-branding">Restore defaults</button><small>Saved in this browser profile.</small></form><p id="brand-status" class="pad" role="status" hidden></p></section>';
+}
+async function readLogo(file) {
+  if (!['image/png','image/jpeg'].includes(file.type)) throw new Error('Choose a PNG or JPG image.');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL(file.type, 0.9);
+  } finally { bitmap.close(); }
+}
 
 function read() {
   try { return JSON.parse(localStorage.getItem(key)) || demo(); }
@@ -82,14 +125,39 @@ function roster() {
 function broadcast(mode, filter, details) {
   const active = queue(meet)[0];
   const { lift, round } = currentRound(meet);
-  if (mode === 'vertical') return '<div class="broadcast"><span class="eyebrow">REP REPORT · STANDINGS</span><h2>'+escape(filter || 'All divisions')+'</h2>'+board({small:true,filter,details})+'</div>';
-  const shown = meet.last && params.get('decision') === 'last' ? meet.last : null;
-  return '<div class="broadcast"><span class="eyebrow">REP REPORT · '+escape(meet.name)+'</span><div class="controls" style="justify-content:space-between">'+
-    '<div><h2>'+escape(shown?.name || active?.name || 'Platform idle')+'</h2><small>'+
-    (shown ? lifts[shown.lift]+' · Attempt '+(shown.round+1)+' · '+(shown.result === 'good' ? 'Good lift' : 'No lift') :
-       active ? escape(divisionOf(active))+' · '+lifts[lift]+' · Attempt '+(round+1) : 'Flight '+escape(meet.flight))+'</small></div>'+
-    (shown || active ? '<div class="big">'+kg(shown?.weight ?? active?.attempts[lift][round].weight)+' <small>kg</small></div>' : '')+
-    '<div>'+clock()+'<br>'+refLights(meet.last?.lights)+'</div></div></div>';
+  const last = meet.last;
+  const resultLabel = last && (last.result === 'good' ? 'Good lift' : 'No lift');
+  const attemptCells = (attempts, current = -1) => (attempts || [null,null,null]).map((attempt, i) => {
+    const state = attempt?.result || (i === current ? 'waiting' : '');
+    const label = attempt?.result === 'good' ? 'good lift' : attempt?.result === 'bad' ? 'no lift' : i === current ? 'current attempt' : 'pending';
+    return '<span class="lift-cell '+state+'" aria-label="Attempt '+(i+1)+', '+kg(attempt?.weight)+' kg, '+label+'">'+kg(attempt?.weight)+'</span>';
+  }).join('');
+  if (mode === 'vertical') {
+    const division = filter || (active ? divisionOf(active) : divisionOf(standings(meet)[0] ?? {division:'',weightClass:''}));
+    const rows = standings(meet, division);
+    return '<section class="tower" aria-label="Vertical standings"><div class="tower-brand">'+(association() || wordmark())+'</div>'+
+      '<h2 class="tower-class">'+escape(rows.length ? division : 'Standings')+'</h2>'+
+      (last && rows.some(a=>a.id === last.athleteId || (!last.athleteId && a.name === last.name)) ? '<div class="tower-verdict '+last.result+'">'+refLights(last.lights)+'<span>'+resultLabel+' · '+escape(last.name)+'</span></div>' : '')+
+      '<ol class="tower-list">'+rows.map(a=>{
+        const onDeck = a.id === active?.id;
+        const movement = meet.movement[a.id];
+        return '<li class="tower-entry '+(onDeck ? 'on-platform' : '')+(movement ? ' moved' : '')+'"><div class="tower-row">'+
+          '<span class="tower-rank">'+(a.rank ?? '—')+'</span><strong>'+escape(a.name)+'</strong>'+
+          (movement ? '<span class="rank-change '+(movement > 0 ? 'up' : 'down')+'" aria-label="'+(movement > 0 ? 'Up ' : 'Down ')+Math.abs(movement)+'">'+(movement > 0 ? '▲' : '▼')+Math.abs(movement)+'</span>' : '')+
+          '<span class="tower-total">'+kg(a.total)+'</span></div>'+
+          (onDeck && details ? '<div class="tower-attempts"><span>'+lifts[lift]+'</span>'+attemptCells(a.attempts[lift], round)+'</div>' : '')+'</li>';
+      }).join('')+'</ol>'+(rows.length ? '' : '<p class="pad">No athletes in this division.</p>')+'</section>';
+  }
+  const activeScore = active && standings(meet).find(a=>a.id === active.id);
+  return '<section class="lower-third" aria-label="Current lifter broadcast graphic">'+
+    (branding.logo ? '<div class="lower-logo">'+association()+'</div>' : '')+
+    '<div class="lower-lights">'+refLights(last?.lights)+'<small>'+ (last ? escape(last.name)+' · '+resultLabel : 'REFEREES')+'</small></div>'+
+    '<div class="lower-ribbon"><div class="lower-athlete"><small>'+escape(meet.name)+'</small><h2>'+escape(active?.name || 'Platform idle')+'</h2><small>'+
+    (active ? escape(divisionOf(active))+' · Flight '+escape(active.flight) : 'Flight '+escape(meet.flight))+'</small></div>'+
+    '<div class="lower-attempt"><span class="lower-lift">'+(active ? lifts[lift]+' '+(round+1) : '—')+'</span>'+
+    attemptCells(active?.attempts[lift], active ? round : -1)+'</div>'+
+    '<div class="lower-best">'+['SQ','BP','DL'].map((name,i)=>'<span>'+name+' <b>'+kg(activeScore?.best[i] || null)+'</b></span>').join('')+'</div>'+
+    '<div class="lower-clock"><small>ATTEMPT CLOCK</small>'+clock()+'</div></div></section>';
 }
 function overlayLink(mode, details = true) {
   const url = new URL(location.href);
@@ -101,7 +169,7 @@ function overlayLink(mode, details = true) {
   return escape(url.href);
 }
 function studio() {
-  return '<div class="head"><p class="muted">Preview both layouts. Browser sources use the meet state saved in their browser profile.</p>'+filters()+'</div>'+
+  return brandingForm()+'<div class="head"><p class="muted">Preview both layouts. Browser sources use the meet state saved in their browser profile.</p>'+filters()+'</div>'+
     '<div class="studio section">'+[['standard','Standard lower third'],['vertical','Vertical scoreboard']].map(([mode,title])=>'<section class="panel"><div class="head"><h2>'+title+'</h2></div><div class="stage '+mode+'">'+broadcast(mode, group, true)+'</div><div class="pad controls"><a class="button primary" href="'+overlayLink(mode)+'" target="_blank" rel="noopener">Open browser source</a><button data-copy="'+overlayLink(mode)+'">Copy URL</button>'+
     (mode === 'vertical' ? '<a class="button" href="'+overlayLink(mode,false)+'" target="_blank" rel="noopener">Placings only</a>' : '')+'</div></section>').join('')+'</div>';
 }
@@ -110,6 +178,9 @@ function flightControl() {
   return '<select id="flight" aria-label="Active flight">' + (flights.length ? flights : [meet.flight]).map(f => '<option '+(meet.flight === f ? 'selected' : '')+'>'+escape(f)+'</option>').join('')+'</select>';
 }
 function render() {
+  const root = document.documentElement;
+  root.dataset.theme = branding.theme;
+  for (const color of ['accent','good','bad']) root.style.setProperty('--brand-'+color, branding[color]);
   if (overlay === 'vertical' || overlay === 'standard') {
     document.documentElement.classList.add('source');
     app.innerHTML = '<main class="standalone '+overlay+'">'+broadcast(overlay, params.get('division'), params.get('details') !== '0')+'</main>';
@@ -120,7 +191,7 @@ function render() {
   const ranks = '<section class="panel"><div class="head"><h2>Standings</h2>'+filters()+'</div>'+board()+'</section>';
   const content = view === 'roster' ? roster() : view === 'studio' ? studio() :
     '<div class="layout">'+platform(view !== 'live')+ranks+'</div>'+history();
-  app.innerHTML = '<header><div class="shell top"><a class="brand" href="#desk"><span class="mark" aria-hidden="true">R</span><b>REP</b>Report</a><nav class="nav" aria-label="Main navigation">'+
+  app.innerHTML = '<header><div class="shell top"><div class="brand-lockup"><a class="brand" href="#desk" aria-label="REP Report">'+wordmark()+'</a>'+association()+'</div><nav class="nav" aria-label="Main navigation">'+
     links.map(([href,name])=>'<a href="#'+href+'" '+(view === href ? 'aria-current="page"' : '')+'>'+name+'</a>').join('')+
     '</nav><span class="badge">'+(meet.demo ? 'Demo meet' : 'Local meet')+'</span></div></header><main class="shell"><div class="hero"><div><span class="eyebrow">'+
     (links.find(([id])=>id === view)?.[1] ?? 'Meet desk')+'</span><h1>'+escape(meet.name)+'</h1><p class="muted">'+escape(meet.venue)+'</p></div>'+
@@ -128,10 +199,27 @@ function render() {
   countdown();
 }
 
-app.addEventListener('submit', event => {
+app.addEventListener('submit', async event => {
   event.preventDefault();
   const data = new FormData(event.target);
   const get = name => String(data.get(name) || '').trim();
+  if (event.target.id === 'branding') {
+    const form = event.target;
+    const submit = form.querySelector('button[type="submit"], button:not([type])');
+    submit.disabled = true;
+    try {
+      const file = data.get('logo');
+      const logo = file.size ? await readLogo(file) : branding.logo;
+      saveBranding({ theme:get('theme'), accent:get('accent'), good:get('good'), bad:get('bad'), logo });
+    } catch (error) {
+      const message = document.querySelector('#brand-status');
+      if (message) {
+        message.hidden = false;
+        message.textContent = error.message || 'The logo could not be loaded.';
+      }
+    } finally { submit.disabled = false; }
+    return;
+  }
   if (event.target.id === 'judge') {
     if (record(meet, get('athlete'), Number(get('weight')), [1,2,3].map(i=>get('ref'+i)))) {
       status = meet.last.name + ' · ' + (meet.last.result === 'good' ? 'Good lift' : 'No lift');
@@ -182,6 +270,8 @@ app.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
   const action = button.dataset.action;
+  if (action === 'remove-logo') saveBranding({ ...branding, logo:'' });
+  if (action === 'default-branding') saveBranding({ ...defaults });
   if (action === 'timer' || action === 'reset-clock') {
     meet.deadline = action === 'timer' ? Date.now()+60000 : null;
     save();
@@ -199,7 +289,11 @@ app.addEventListener('click', async event => {
   }
 });
 window.addEventListener('hashchange', () => { status = ''; render(); });
-window.addEventListener('storage', event => { if (event.key === key || event.key === null) { meet = read(); render(); } });
+window.addEventListener('storage', event => {
+  if (event.key === key || event.key === null) meet = read();
+  if (event.key === brandingKey || event.key === null) branding = readBranding();
+  if (event.key === key || event.key === brandingKey || event.key === null) render();
+});
 setInterval(countdown, 250);
 render();
 

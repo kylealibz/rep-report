@@ -63,7 +63,7 @@ export function record(meet, id, weight, lights) {
   const { lift, round } = currentRound(meet);
   const result = lights.filter(v => v === 'good').length >= 2 ? 'good' : 'bad';
   athlete.attempts[lift][round] = { weight, result, lights };
-  meet.last = { name: athlete.name, weight, lift, round, result, lights };
+  meet.last = { athleteId: athlete.id, name: athlete.name, weight, lift, round, result, lights };
   meet.deadline = null;
   meet.movement = {};
   for (const a of standings(meet)) {
