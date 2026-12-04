@@ -2,7 +2,7 @@
 import React, {useEffect,useState} from 'https://esm.sh/react@19.1.1';
 import {createRoot} from 'https://esm.sh/react-dom@19.1.1/client?deps=react@19.1.1';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.4';
-import {projectUrl,publishableKey} from './cloud-config.mjs';
+import {projectUrl,publishableKey} from './cloud-config.mjs?v=connected';
 
                                                                                                                                        
                                                                                                                             
