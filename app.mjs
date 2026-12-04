@@ -3,13 +3,46 @@ import { lifts, key, demo, currentRound, queue, advance, standings, divisionOf, 
 const app = document.querySelector('#app');
 const params = new URLSearchParams(location.search);
 const overlay = params.get('overlay');
-const links = [['desk','Meet desk'], ['live','Live board'], ['roster','Roster'], ['studio','Broadcast']];
+const links = [['your','Meets'], ['desk','Meet desk'], ['live','Live board'], ['roster','Roster'], ['studio','Broadcast']];
+const directories = [['upcoming','Upcoming Meets'], ['recent','Recent Meets'], ['your','Your Meets'], ['archived','Archived Meets']];
+const guides = {
+  features: ['Features', [
+    ['Meet directory', 'Schedule multiple meets, search by name or venue, and reopen previous results. Your Meets lists current and completed meets. Archived Meets keeps older results available.'],
+    ['Scoring and results', 'Register athletes, assign flights, manage attempt order, record referee votes, and follow standings by division.'],
+    ['Broadcast', 'Use a standard lower third or a vertical scoreboard. Both support a custom theme and association logo.'],
+  ]],
+  faq: ['FAQ', [
+    ['Where are my meets saved?', 'Meet data is saved in this browser profile. If you clear this site’s storage, the locally saved meets and branding are removed.'],
+    ['Can spectators see my scoring from another device?', 'The development preview uses browser-local data. Live Board and browser sources reflect changes across tabs in the same profile.'],
+    ['How are totals calculated?', 'The best successful squat, bench and deadlift are added together. A competition total requires a successful attempt in all three disciplines. In this preview, tied totals are ordered by bodyweight and then lot number.'],
+  ]],
+  director: ['Meet Director Instructions', [
+    ['Create the meet', 'Open Your Meets, create a meet, then set its date and status in Roster. A scheduled meet appears in Upcoming Meets.'],
+    ['Set up the roster', 'Add each athlete’s division, class, bodyweight, flight, lot number and three opening weights. Choose the active flight in Meet Desk.'],
+    ['Score and close', 'Start the clock, enter the bar weight and three referee decisions, and record the attempt. After all flights finish, mark the meet completed in Roster. Archive it from the meet directory when you want it out of your working list.'],
+    ['Set up broadcast', 'In Broadcast, edit the theme and logo, then open the lower third or vertical browser source. A separate OBS profile has independent storage.'],
+  ]],
+  coach: ['Coach / Lifter Instructions', [
+    ['Find a meet', 'Search the meet directory by name or venue. Open Live Board for the active lifter, lifting order, standings and attempt history.'],
+    ['Check your entry', 'Ask the meet director to verify your class, bodyweight, flight and opening weights. Submit changes and subsequent attempt weights to the scoring desk.'],
+    ['Read the score', 'The Live Board shows recorded attempts for each discipline. A check marks a good lift and a cross marks a no lift. Use the division filter to see your class.'],
+  ]],
+  changelog: ['Changelog', [
+    ['Meet directory release', 'Added scheduling, separate saved meets, status filters, archiving and restoration, plus guides and theme shortcuts.'],
+    ['Broadcast update', 'Added editable branding, association logo uploads, a compact standings tower and a traditional lower third.'],
+    ['Initial preview', 'Released the scoring desk, roster, spectator scoreboard and both browser sources.'],
+  ]],
+  contact: ['Contact', [['Report a problem or request a feature', 'Use the project’s GitHub Issues page. Include the affected screen, what you expected, and what happened.']]],
+};
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const kg = n => n == null ? '—' : Number(n).toLocaleString('en', {maximumFractionDigits:2});
-const page = () => location.hash.slice(1) || 'desk';
-let meet = read();
+const page = () => location.hash.slice(1) || 'your';
+const libraryKey = 'rep-report-library-v1';
+let library = readLibrary();
+let meet = library.meets.find(item=>item.id === library.active);
 let group = '';
 let status = '';
+let query = '';
 const brandingKey = 'rep-report-branding-v1';
 const defaults = { theme: 'graphite', accent: '#d3ff5f', good: '#26734d', bad: '#a62c40', logo: '' };
 const themes = ['graphite', 'midnight', 'light'];
@@ -54,14 +87,69 @@ async function readLogo(file) {
   } finally { bitmap.close(); }
 }
 
-function read() {
-  try { return JSON.parse(localStorage.getItem(key)) || demo(); }
-  catch { return demo(); }
+function readLibrary() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(libraryKey));
+    if (saved?.meets?.some(item=>item.id === saved.active)) return saved;
+    const prior = JSON.parse(localStorage.getItem(key));
+    if (prior) return {active:'first', meets:[{ ...prior, id:'first', state:'active', date:'' }]};
+  } catch {}
+  return {active:'demo', meets:[sample()]};
+}
+function sample() {
+  return { ...demo(), id:'demo', state:'active', date:'' };
 }
 function save() {
-  try { localStorage.setItem(key, JSON.stringify(meet)); }
-  catch { status = 'Browser storage is unavailable. Changes will last until reload.'; }
+  const index = library.meets.findIndex(item=>item.id === meet.id);
+  if (index < 0) library.meets.push(meet);
+  else library.meets[index] = meet;
+  library.active = meet.id;
+  persistLibrary();
+}
+function persistLibrary() {
+  try { localStorage.setItem(libraryKey, JSON.stringify(library)); }
+  catch { status = 'Meet changes could not be saved. They will last until reload.'; }
   render();
+}
+const states = [['scheduled','Scheduled'], ['active','In progress'], ['completed','Completed']];
+const labelFor = state => states.find(([id])=>id === state)?.[1] || 'In progress';
+const dateFor = date => date ? new Date(date+'T12:00:00').toLocaleDateString(undefined,{dateStyle:'medium'}) : 'Date TBD';
+function stateOptions(selected) {
+  return states.map(([id,label])=>'<option value="'+id+'" '+(selected === id ? 'selected' : '')+'>'+label+'</option>').join('');
+}
+function createForm() {
+  return '<form id="meet" class="pad fields"><label>Meet name<input name="name" required maxlength="90"></label><label>Venue<input name="venue" maxlength="90"></label>'+
+    '<label>Meet date<input name="date" type="date"></label><label>Status<select name="state">'+stateOptions('scheduled')+'</select></label><button class="primary">Create meet</button></form>';
+}
+function directoryPage(view) {
+  return '<nav class="directory-tabs" aria-label="Meet categories">'+directories.map(([id,label])=>
+    '<a href="#'+id+'" '+(id === view ? 'aria-current="page"' : '')+'>'+label+'</a>').join('')+'</nav>'+
+    '<section class="panel"><div class="head"><label>Search meets<input id="meet-search" type="search" placeholder="Name or venue" value="'+escape(query)+'"></label><p id="meet-count" class="muted" aria-live="polite"></p></div>'+
+    '<div id="meet-list" class="meet-grid pad"></div></section>'+
+    (view === 'your' ? '<section class="panel section"><div class="head"><h2>Create a meet</h2><button data-action="demo">Open demo</button></div>'+createForm()+'</section>' : '');
+}
+function renderMeetList(view) {
+  const list = document.querySelector('#meet-list');
+  if (!list) return;
+  const visible = library.meets.filter(item=>{
+    if (view === 'archived' ? !item.archived : item.archived) return false;
+    if (view === 'upcoming' && item.state !== 'scheduled') return false;
+    if (view === 'recent' && item.state !== 'completed') return false;
+    return (item.name+' '+item.venue).toLowerCase().includes(query.trim().toLowerCase());
+  }).sort((a,b)=>view === 'upcoming' ? (a.date || '9999').localeCompare(b.date || '9999') : (b.date || '').localeCompare(a.date || ''));
+  document.querySelector('#meet-count').textContent = visible.length+' '+(visible.length === 1 ? 'meet' : 'meets');
+  list.innerHTML = visible.map(item=>'<article class="meet-card"><span class="badge">'+(item.archived ? 'Archived' : item.demo ? 'Demo' : labelFor(item.state))+'</span>'+
+    '<h2>'+escape(item.name)+'</h2><p class="muted">'+escape(dateFor(item.date))+' · '+escape(item.venue || 'Venue TBD')+'</p><p class="muted">'+item.athletes.length+' athletes</p>'+
+    '<div class="controls"><button class="primary" data-open="'+escape(item.id)+'" data-view="'+(item.archived || item.state === 'completed' ? 'live' : 'desk')+'">'+(item.archived || item.state === 'completed' ? 'View results' : 'Open meet')+'</button>'+
+    '<button data-archive="'+escape(item.id)+'">'+(item.archived ? 'Restore' : 'Archive')+'</button></div></article>').join('') ||
+    '<p class="muted">'+(query.trim() ? 'No meets match your search.' : 'No '+(view === 'your' ? 'saved' : view === 'recent' ? 'completed' : view) +' meets yet.')+'</p>';
+}
+function helpPage(view) {
+  const [, entries] = guides[view];
+  return '<div class="guide-grid">'+entries.map(([title,copy])=>view === 'faq' ?
+    '<details class="panel pad"><summary>'+title+'</summary><p>'+copy+'</p></details>' :
+    '<section class="panel pad"><h2>'+title+'</h2><p>'+copy+'</p>'+
+    (view === 'contact' ? '<a class="button primary" href="https://github.com/kylealibz/rep-report/issues">Open GitHub Issues</a>' : '')+'</section>').join('')+'</div>';
 }
 function refLights(decisions = []) {
   return '<span class="lights" aria-label="' + (decisions.join(', ') || 'Awaiting decisions') + '">' +
@@ -113,7 +201,7 @@ function history() {
     '</tbody></table></div></section>';
 }
 function roster() {
-  return '<section class="panel"><div class="head"><h2>Meet setup</h2></div><form id="meet" class="pad fields"><label>Meet name<input name="name" required maxlength="90" placeholder="New meet"></label><label>Venue<input name="venue" maxlength="90" placeholder="Venue or city"></label><button class="primary">Create meet</button><button type="button" data-action="demo">Load demo</button></form></section>'+
+  return '<section class="panel"><div class="head"><h2>Meet setup</h2></div><form id="meet-details" class="pad fields"><label>Meet name<input name="name" required maxlength="90" value="'+escape(meet.name)+'"></label><label>Venue<input name="venue" maxlength="90" value="'+escape(meet.venue)+'"></label><label>Meet date<input name="date" type="date" value="'+escape(meet.date)+'"></label><label>Status<select name="state">'+stateOptions(meet.state)+'</select></label><button class="primary">Save meet details</button></form></section>'+
     '<section class="panel section"><div class="head"><h2>Athlete roster</h2><span class="muted">'+meet.athletes.length+' athletes</span></div>'+
     '<form id="athlete" class="pad fields"><label>Athlete name<input name="name" required maxlength="70"></label><label>Division<input name="division" required value="Open" maxlength="30"></label>'+
     '<label>Class<input name="class" required placeholder="76 kg" maxlength="20"></label><label>Weigh-in (kg)<input name="body" type="number" min="1" step="0.01" required></label>'+
@@ -188,14 +276,21 @@ function render() {
     return;
   }
   const view = page();
+  const directory = directories.find(([id])=>id === view);
+  const help = Object.hasOwn(guides, view) ? guides[view] : null;
+  const title = directory?.[1] || help?.[0] || meet.name;
   const ranks = '<section class="panel"><div class="head"><h2>Standings</h2>'+filters()+'</div>'+board()+'</section>';
-  const content = view === 'roster' ? roster() : view === 'studio' ? studio() :
-    '<div class="layout">'+platform(view !== 'live')+ranks+'</div>'+history();
-  app.innerHTML = '<header><div class="shell top"><div class="brand-lockup"><a class="brand" href="#desk" aria-label="REP Report">'+wordmark()+'</a>'+association()+'</div><nav class="nav" aria-label="Main navigation">'+
-    links.map(([href,name])=>'<a href="#'+href+'" '+(view === href ? 'aria-current="page"' : '')+'>'+name+'</a>').join('')+
-    '</nav><span class="badge">'+(meet.demo ? 'Demo meet' : 'Local meet')+'</span></div></header><main class="shell"><div class="hero"><div><span class="eyebrow">'+
-    (links.find(([id])=>id === view)?.[1] ?? 'Meet desk')+'</span><h1>'+escape(meet.name)+'</h1><p class="muted">'+escape(meet.venue)+'</p></div>'+
-    (view === 'desk' ? flightControl() : '')+'</div>'+content+'<p class="foot" role="status">'+escape(status || 'REP Report · Development preview · Browser-local scoring')+'</p></main>';
+  const readonly = meet.archived || meet.state === 'completed';
+  const content = directory ? directoryPage(view) : help ? helpPage(view) : view === 'roster' && !meet.archived ? roster() : view === 'studio' ? studio() :
+    '<div class="layout">'+platform(view !== 'live' && !readonly)+ranks+'</div>'+history();
+  const more = [...directories, ...Object.entries(guides).map(([id,[name]])=>[id,name]), ['studio','Theme']];
+  app.innerHTML = '<header><div class="shell top"><div class="brand-lockup"><a class="brand" href="#your" aria-label="REP Report">'+wordmark()+'</a>'+association()+'</div><nav class="nav" aria-label="Main navigation">'+
+    links.map(([href,name])=>'<a href="#'+href+'" '+(view === href || (href === 'your' && directory) ? 'aria-current="page"' : '')+'>'+name+'</a>').join('')+
+    '</nav><details class="site-menu"><summary>Explore</summary><nav aria-label="Site pages">'+more.map(([id,name])=>'<a href="#'+id+'" '+(name === 'Theme' ? 'data-theme-link' : '')+'>'+name+'</a>').join('')+'</nav></details></div></header><main class="shell"><div class="hero"><div>'+
+    (!directory && !help ? '<span class="eyebrow">'+(links.find(([id])=>id === view)?.[1] ?? 'Meet desk')+' · '+(meet.archived ? 'Archived' : meet.demo ? 'Demo meet' : labelFor(meet.state))+'</span>' : '')+
+    '<h1>'+escape(title)+'</h1>'+(!directory && !help ? '<p class="muted">'+escape(meet.venue)+'</p>' : '')+'</div>'+
+    (view === 'desk' && !readonly ? flightControl() : '')+'</div>'+content+'<p class="foot" role="status">'+escape(status || 'REP Report · Development preview · Browser-local scoring')+'</p></main>';
+  if (directory) renderMeetList(view);
   countdown();
 }
 
@@ -227,11 +322,18 @@ app.addEventListener('submit', async event => {
     }
   }
   if (event.target.id === 'meet' && get('name')) {
-    if (!confirm('Replace the current browser-local meet with a new meet?')) return;
-    meet = { ...demo(), name:get('name'), venue:get('venue'), athletes:[], demo:false, position:0 };
+    meet = { ...demo(), id:crypto.randomUUID(), name:get('name'), venue:get('venue'), date:get('date'), state:get('state'), athletes:[], demo:false, position:0 };
     group = '';
-    status = 'Meet created.';
     save();
+    location.hash = 'roster';
+    return;
+  }
+  if (event.target.id === 'meet-details' && get('name') && !meet.archived) {
+    Object.assign(meet, {name:get('name'), venue:get('venue'), date:get('date'), state:get('state')});
+    if (meet.state === 'completed') meet.deadline = null;
+    status = 'Meet details saved.';
+    save();
+    return;
   }
   if (event.target.id === 'athlete') {
     const lot = Number(get('lot'));
@@ -267,6 +369,14 @@ app.addEventListener('change', event => {
   }
 });
 app.addEventListener('click', async event => {
+  const anchor = event.target.closest('.site-menu a');
+  if (anchor) {
+    anchor.closest('details').open = false;
+    if (anchor.hasAttribute('data-theme-link')) {
+      if (page() === 'studio') document.querySelector('#branding select')?.focus();
+      else window.addEventListener('hashchange', () => document.querySelector('#branding select')?.focus(), {once:true});
+    }
+  }
   const button = event.target.closest('button');
   if (!button) return;
   const action = button.dataset.action;
@@ -277,22 +387,42 @@ app.addEventListener('click', async event => {
     save();
     document.querySelector('[data-action="'+action+'"]')?.focus();
   }
-  if (action === 'demo' && confirm('Replace the current browser-local meet with the sample meet?')) {
-    meet = demo();
+  if (action === 'demo' || button.dataset.open) {
+    const selected = action === 'demo' ? library.meets.find(item=>item.demo) || sample() : library.meets.find(item=>item.id === button.dataset.open);
+    if (!selected) return;
+    meet = selected;
     group = '';
-    status = 'Demo loaded.';
     save();
+    location.hash = meet.archived ? 'live' : button.dataset.view || 'desk';
+  }
+  if (button.dataset.archive) {
+    const item = library.meets.find(item=>item.id === button.dataset.archive);
+    if (!item) return;
+    item.archived = !item.archived;
+    if (item.archived) item.deadline = null;
+    status = item.archived ? 'Meet archived.' : 'Meet restored.';
+    persistLibrary();
   }
   if (button.dataset.copy) {
     try { await navigator.clipboard.writeText(button.dataset.copy); button.textContent = 'URL copied'; }
     catch { status = 'Open the browser source to copy its address.'; render(); }
   }
 });
-window.addEventListener('hashchange', () => { status = ''; render(); });
+app.addEventListener('input', event=>{
+  if (event.target.id !== 'meet-search') return;
+  query = event.target.value;
+  renderMeetList(page());
+});
+window.addEventListener('hashchange', () => { status = ''; query = ''; render(); });
 window.addEventListener('storage', event => {
-  if (event.key === key || event.key === null) meet = read();
+  if (event.key === libraryKey || event.key === key || event.key === null) {
+    const oldId = meet.id;
+    library = readLibrary();
+    meet = library.meets.find(item=>item.id === library.active);
+    if (oldId !== meet.id) group = '';
+  }
   if (event.key === brandingKey || event.key === null) branding = readBranding();
-  if (event.key === key || event.key === brandingKey || event.key === null) render();
+  if ([libraryKey,key,brandingKey,null].includes(event.key)) render();
 });
 setInterval(countdown, 250);
 render();

@@ -1,10 +1,12 @@
 # REP Report
 
-REP Report is a development preview for powerlifting meet scoring and broadcast graphics. Open the meet desk and record an attempt in the sample meet, or use **Roster** to create a meet and enter athletes, weigh-ins, flights, lots and opening weights.
+REP Report is a development preview for powerlifting meet scoring and broadcast graphics. Use **Your Meets** to open the sample meet or create your own. Use **Roster** to edit the meet details and enter athletes, weigh-ins, flights, lots and opening weights.
 
 Serve the repository root with a static HTTP server. GitHub Pages can serve the same files from the root of the default branch. There is no build step.
 
 ## Views
+
+- **Meets** lists browser-local meets, with search, scheduled and completed views, and reversible archiving. The Explore menu also opens the feature list, FAQ, director and lifter guides, changelog, contact and theme.
 
 - **Meet desk** runs each selected flight in squat, bench and deadlift order. Each discipline has three rounds. Enter the bar weight and three referee lights to record a decision. Two white lights make a successful attempt.
 - **Live board** shows the current lifter, filtered standings and attempt history. A competition total appears once an athlete has a successful attempt in all three disciplines.
