@@ -32,7 +32,7 @@ The existing local tools are available from the main site. **Shared meets** open
 5. Prepare the athlete roster locally. Sign in, import the active roster into a new shared meet, and assign an attempt desk operator plus three referee accounts. The import seeds opening weights and starts shared scoring from attempt one.
 6. Open the same shared meet on each staff device. The desk opens an attempt and starts the clock. Each referee casts a vote independently. The third vote resolves the attempt and advances the queue in one database transaction. Publish the scoreboard explicitly before sharing its public link.
 
-The scoreboard exposes the meet’s competitive data when published, including data needed to break ties. Votes are private until the final three lights are recorded. The existing OBS graphics still use the browser-local meet. Verify private access, the desk and three-referee flow, and the public scoreboard from independent sessions before using this feature at a meet.
+The scoreboard exposes the meet’s competitive data when published, including data needed to break ties. Votes are private until the final three lights are recorded. For a shared meet, publish the scoreboard and open the lower-third or vertical link under **Meet director → OBS browser sources**. Paste the full link into OBS as a Browser Source and place it above your camera. Both links read the meet’s shared score, work signed out, and render a transparent background. Links from the original Broadcast tab use browser-local scoring. Rehearse with your actual staff devices and OBS scene before using this feature at a live meet.
 
 Rebuild the browser entry with Node 24:
 

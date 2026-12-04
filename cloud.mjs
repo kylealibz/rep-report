@@ -14,14 +14,18 @@ import {projectUrl,publishableKey} from './cloud-config.mjs?v=connected';
 const h=React.createElement;
 const params=new URLSearchParams(location.search);
 const meetId=params.get('meet');
-const spectator=params.get('view')==='scoreboard';
+const overlayMode=params.get('overlay');
+const overlay=overlayMode==='standard'||overlayMode==='vertical'?overlayMode:null;
+const spectator=params.get('view')==='scoreboard'||overlay!==null;
 const skills=['Squat','Bench','Deadlift'];
 const roleNames={director:'Meet director',desk:'Attempt desk',ref_left:'Left referee',ref_center:'Center referee',ref_right:'Right referee'};
 const configKey='rr-cloud-config-v1';
 const local=JSON.parse(localStorage.getItem(configKey)||'{}');
 const url=projectUrl||local.url;
 const key=publishableKey||local.key;
-const client=url&&key ? createClient(url,key) : null;
+const client=url&&key ? createClient(url,key,spectator ? {
+  auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+} : undefined) : null;
 function localBranding() {
   try { return JSON.parse(localStorage.getItem('rep-report-branding-v1')||'{}'); }
   catch { return {}; }
@@ -51,6 +55,11 @@ function link(id       ,view        ) {
   const target=new URL('./cloud.html',location.href);
   target.searchParams.set('meet',id);
   if(view) target.searchParams.set('view',view);
+  return target.href;
+}
+function overlayLink(id       ,mode       ) {
+  const target=new URL(link(id));
+  target.searchParams.set('overlay',mode);
   return target.href;
 }
 function localRoster() {
@@ -90,6 +99,50 @@ function results(data         ,active         ) {
       return h('tr',{key:a.id,className:a.id===active?.athlete_id?'active':''},h('td',null,a.total?rank:'—'),h('th',{scope:'row'},a.name),
         h('td',null,group),...a.best.map((v,i)=>h('td',{key:i},v?number.format(v):'—')),h('td',{className:'total'},a.total?number.format(a.total):'—'));
     })))));
+}
+function refereeLights(lights                         ) {
+  return h('span',{className:'lights','aria-label':lights?lights.map(v=>v?'White':'Red').join(', '):'Awaiting decisions'},
+    ...[0,1,2].map(i=>h('i',{key:i,className:'light '+(lights?(lights[i]?'good':'bad'):'')})));
+}
+function broadcast(data         ,next                  ,athlete                  ,last                  ,seconds            ) {
+  const division=(a        )=>a.division+' / '+a.weight_class;
+  const ranked=standings(data);
+  const lastAthlete=data.athletes.find(a=>a.id===last?.athlete_id);
+  const previous=last?(seconds===null?last.lights:null):null;
+  const verdict=last?(last.result?'Good lift':'No lift'):'';
+  const series=(a        ,stage       )=>[0,1,2].map(i=>{
+    const attempt=data.attempts.find(x=>x.athlete_id===a.id&&x.stage===Math.floor(stage/3)*3+i);
+    const state=attempt?.result===true?'good':attempt?.result===false?'bad':attempt?.id===next?.id?'waiting':'';
+    return h('span',{key:i,className:'lift-cell '+state},attempt?.weight==null?'—':number.format(attempt.weight));
+  });
+  if(overlay==='vertical'){
+    const group=athlete?division(athlete):lastAthlete?division(lastAthlete):ranked[0]?division(ranked[0]):'Standings';
+    return h('section',{className:'tower','aria-label':'Shared vertical standings'},
+      h('div',{className:'tower-brand'},association||wordmark()),
+      h('h2',{className:'tower-class'},group),
+      previous&&lastAthlete&&division(lastAthlete)===group&&h('div',{className:'tower-verdict '+(last.result?'good':'bad')},
+        refereeLights(previous),h('span',null,verdict+' · '+lastAthlete.name)),
+      h('ol',{className:'tower-list'},...ranked.filter(a=>division(a)===group).map((a,i)=>{
+        const onPlatform=a.id===athlete?.id;
+        return h('li',{key:a.id,className:'tower-entry '+(onPlatform?'on-platform':'')},
+          h('div',{className:'tower-row'},h('span',{className:'tower-rank'},a.total?i+1:'—'),h('strong',null,a.name),
+            h('span',{className:'tower-total'},a.total?number.format(a.total):'—')),
+          onPlatform&&next&&h('div',{className:'tower-attempts'},h('span',null,skills[Math.floor(next.stage/3)]),...series(a,next.stage)));
+      })));
+  }
+  const best=ranked.find(a=>a.id===athlete?.id)?.best||[0,0,0];
+  const time=seconds===null?'1:00':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  return h('section',{className:'lower-third','aria-label':'Shared current lifter broadcast graphic'},
+    association&&h('div',{className:'lower-logo'},association),
+    h('div',{className:'lower-lights'},refereeLights(previous),
+      h('small',null,previous&&lastAthlete?lastAthlete.name+' · '+verdict:'REFEREES')),
+    h('div',{className:'lower-ribbon'},
+      h('div',{className:'lower-athlete'},h('small',null,data.meet.name),h('h2',null,athlete?.name||'Platform idle'),
+        h('small',null,(athlete?division(athlete)+' · ':'')+'Flight '+data.meet.flight)),
+      h('div',{className:'lower-attempt'},h('span',{className:'lower-lift'},next?skills[Math.floor(next.stage/3)]+' '+(next.stage%3+1):'—'),
+        ...(athlete&&next?series(athlete,next.stage):[])),
+      h('div',{className:'lower-best'},...['SQ','BP','DL'].map((name,i)=>h('span',{key:name},name,h('b',null,best[i]?number.format(best[i]):'—')))),
+      h('div',{className:'lower-clock'},h('small',null,'ATTEMPT CLOCK'),h('span',{className:'clock'},time))));
 }
 function App() {
   const [user,setUser]=useState             (null);
@@ -194,6 +247,10 @@ function App() {
   const seconds=active&&data.meet.deadline?Math.max(0,Math.ceil((Date.parse(data.meet.deadline)-now)/1000)):null;
   const last=data?.attempts.filter(a=>a.decided_at&&athleteById.get(a.athlete_id)?.flight===data.meet.flight)
     .sort((a,b)=>Date.parse(b.decided_at)-Date.parse(a.decided_at))[0];
+  if(overlay) {
+    return h('div',{className:'standalone '+overlay,role:'region','aria-label':'REP Report OBS browser source'},
+      data ? broadcast(data,next,athlete,last,seconds) : h('span',{className:'sr',role:'status'},message||'Waiting for the shared meet.'));
+  }
   const desk=data&&!spectator&&['director','desk'].includes(data.role);
   const isRef=data&&!spectator&&data.role?.startsWith('ref_');
   const current=data?panel('Platform',
@@ -217,6 +274,12 @@ function App() {
     h('div',{className:'cloud-stack'},h('p',null,data.meet.is_public?'Spectator access is public.':'This meet is private.'),
       button(data.meet.is_public?'Make private':'Publish scoreboard',{disabled:busy,onClick:()=>rpc('rr_manage',{p_meet:meetId,p_public:!data.meet.is_public},'Visibility updated.')}),
       data.meet.is_public&&h('a',{className:'cloud-url',href:link(meetId,'scoreboard')},link(meetId,'scoreboard')),
+      data.meet.is_public&&h('section',{className:'cloud-stack','aria-label':'OBS browser sources'},
+        h('h3',null,'OBS browser sources'),
+        h('div',{className:'controls'},...['standard','vertical'].map(mode=>
+          h('a',{key:mode,className:'button',href:overlayLink(meetId,mode),target:'_blank',rel:'noopener'},
+            mode==='standard'?'Open lower third':'Open vertical scoreboard'))),
+        h('p',{className:'muted'},'Use each link as a Browser Source in OBS. The graphics track this meet’s live score.')),
       form(d=>rpc('rr_manage',{p_meet:meetId,p_public:data.meet.is_public,p_email:text(d,'email'),p_role:text(d,'role')},'Staff role assigned.'),
         input('email','Confirmed staff email',{type:'email'}),h('label',null,'Staff role',h('select',{name:'role'},...Object.entries(roleNames).filter(([r])=>r!=='director').map(([r,label])=>h('option',{key:r,value:r},label)))),
         button('Assign role',{disabled:busy})))):null;
@@ -233,4 +296,5 @@ function App() {
     h('p',{className:message?'cloud-status':'sr',role:'status'},message),
     h('div',{className:'cloud-stack'},directoryView,h('div',{className:'cloud-layout'},current,director,deskPanel,refPanel),data&&results(data,next),auth));
 }
+if(overlay) document.documentElement.classList.add('source');
 createRoot(document.getElementById('cloud')).render(h(App));
